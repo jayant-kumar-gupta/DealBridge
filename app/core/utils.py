@@ -1,57 +1,74 @@
-from pwdlib import PasswordHash
-import jwt
-from jwt.exceptions import InvalidTokenError
+import os
 from datetime import datetime, timedelta, timezone
-from app.schemas.users import Token
-from app.models.database import User
-from app.core.database import SessionDep
+
+import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-import os
-from dotenv import load_dotenv
+from jwt.exceptions import InvalidTokenError
+from pwdlib import PasswordHash
 
-load_dotenv()
+from app.core.config import settings
+from app.core.database import SessionDep
+from app.models.database import User
+from app.schemas.users import Token
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/login/")
 
-SECRET_KEY = os.getenv("SECRET_KEY")
-ACCESS_TOKEN_EXPIRATION = 30
 ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRATION = settings.ACCESS_TOKEN_EXPIRE_MINUTES
+_password_hash = PasswordHash.recommended()
 
-def hash(password: str):
-    hashed = PasswordHash.recommended().hash(password)
-    return hashed
 
-def verify(password1, password2):
-    return PasswordHash.recommended().verify(password1, password2)
+def _get_secret_key() -> str:
+    secret_key = os.getenv("SECRET_KEY") or settings.SECRET_KEY
+    if not secret_key:
+        raise RuntimeError(
+            "SECRET_KEY is not configured. Set SECRET_KEY in your environment or .env file."
+        )
+    return secret_key
 
-def create_access_token(data: dict):
+
+def hash(password: str) -> str:
+    return _password_hash.hash(password)
+
+
+def verify(password1: str, password2: str) -> bool:
+    return _password_hash.verify(password1, password2)
+
+
+def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
     to_encode = data.copy()
-    expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRATION)
-
+    expire = datetime.now(timezone.utc) + (
+        expires_delta
+        if expires_delta is not None
+        else timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    )
     to_encode.update({"exp": expire})
-    token = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
-    return token
+    return jwt.encode(to_encode, _get_secret_key(), algorithm=ALGORITHM)
 
-def verify_access_token(token: str, credential_exception):
+
+def verify_access_token(token: str, credential_exception: HTTPException) -> Token:
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        payload = jwt.decode(token, _get_secret_key(), algorithms=[ALGORITHM])
         user_id = payload.get("user_id")
         role = payload.get("role")
 
         if user_id is None:
             raise credential_exception
-        
-        token_data = Token(user_id=user_id, role=role)
-        return token_data
+
+        return Token(user_id=user_id, role=role)
     except InvalidTokenError:
         raise credential_exception
 
+
 def get_current_user(session: SessionDep, token: str = Depends(oauth2_scheme)) -> User:
-    credential_exception = HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Credential not validated.", headers={"WWW-Authenticate": "Bearer"})
+    credential_exception = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Credential not validated.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
     token_data = verify_access_token(token, credential_exception)
-
     user = session.get(User, token_data.user_id)
     if user is None:
         raise credential_exception

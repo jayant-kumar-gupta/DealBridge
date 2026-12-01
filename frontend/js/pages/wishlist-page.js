@@ -208,8 +208,10 @@ function attachWishlistEvents(productsList) {
                     image_path: image,
                 });
 
-                btn.innerHTML = '✓ In Cart';
-                showToast(`Added ${product.name} to cart`, 'success');
+                if (isInCart(id)) {
+                    btn.innerHTML = '✓ In Cart';
+                    showToast(`Added ${product.name} to cart`, 'success');
+                }
             } else {
                 window.location.href = '/cart.html';
             }

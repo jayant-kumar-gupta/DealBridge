@@ -2,7 +2,9 @@ from typing import Annotated, List
 from fastapi import APIRouter, HTTPException, status, Depends, Request, Query, Response
 from sqlmodel import func, select
 from app.schemas.users import UserRegister, UserLoginResponse, AdminRegister, UserRead, UserUpdate, ForgotPasswordRequest, VerifyOTPRequest, ResetPasswordRequest
+from app.core.config import settings
 from app.core.database import SessionDep
+from app.core.rate_limit import rate_limit
 from app.models.database import User, OTPVerification
 from app.core.utils import hash, verify, create_access_token, get_current_user, require_admin
 from fastapi import BackgroundTasks
@@ -48,11 +50,18 @@ def is_strong_password(password: str) -> bool:
         return True
     return False
 
+def _is_demo_mode() -> bool:
+    raw = os.getenv("DEMO_MODE")
+    if raw is not None:
+        return raw.strip().lower() in ("1", "true", "yes")
+    return settings.DEMO_MODE
+
+
 def send_otp(otp: str, phone: str = "", email: str = ""):
-    # In development: print to console
-    # In production: call Twilio or AWS SNS API
-    message = f"OTP for Password Reset: {phone if phone else email}\nYour DealBridge OTP is {otp}"
-    print(message)
+    # In demo/development mode: print to console; in production integrate Twilio or AWS SNS
+    if _is_demo_mode():
+        target = phone if phone else email
+        print(f"OTP for Password Reset ({target}): {otp}")
 
 
 def build_user_read(user: User) -> UserRead:
@@ -109,6 +118,7 @@ def build_user_read(user: User) -> UserRead:
 async def user_login(
     request: Request,
     session: SessionDep,
+    _: None = Depends(rate_limit("login", max_requests=15, window_seconds=60)),
 ):
     username = None
     password = None
@@ -320,7 +330,11 @@ def create_admin(session: SessionDep, admin_credentials: AdminRegister, current_
     return {"message": "Admin Registered successfully", "user": build_user_read(admin)}
 
 @router.put("/reset-password")
-async def reset_password(details: ResetPasswordRequest, session: SessionDep):
+async def reset_password(
+    details: ResetPasswordRequest,
+    session: SessionDep,
+    _: None = Depends(rate_limit("otp_reset", max_requests=10, window_seconds=300)),
+):
     identifier = details.identifier.strip()
     if "@" in identifier:
         user = session.exec(select(User).where(User.email == identifier)).first()
@@ -335,6 +349,12 @@ async def reset_password(details: ResetPasswordRequest, session: SessionDep):
         raise HTTPException(status_code=status.HTTP_408_REQUEST_TIMEOUT, detail="OTP expired or not found. Try generating a new one.")
 
     check_otp_expiry(otp, session)
+
+    if not otp.is_used:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please verify your OTP before resetting password.",
+        )
 
     if verify(details.otp, otp.otp):
         if not is_strong_password(details.new_password):
@@ -364,7 +384,12 @@ async def reset_password(details: ResetPasswordRequest, session: SessionDep):
 
 # Generating and Sending OTP
 @router.post("/forgot-password/otp")
-async def request_otp(details: ForgotPasswordRequest, background_task: BackgroundTasks, session: SessionDep):
+async def request_otp(
+    details: ForgotPasswordRequest,
+    background_task: BackgroundTasks,
+    session: SessionDep,
+    _: None = Depends(rate_limit("otp_request", max_requests=5, window_seconds=300)),
+):
     identifier = details.identifier.strip()
     if "@" in identifier:
         user = session.exec(select(User).where(User.email == identifier)).first()
@@ -391,13 +416,17 @@ async def request_otp(details: ForgotPasswordRequest, background_task: Backgroun
     session.commit()
 
     response_payload = {"message": "An OTP has been sent successfully."}
-    if os.getenv("DEMO_MODE", "true").lower() in ("1", "true", "yes"):
+    if _is_demo_mode():
         response_payload["demo_otp"] = otp
     return response_payload
 
 # Verifying User's OTP
 @router.post("/forgot-password/verify")
-async def read_otp(details: VerifyOTPRequest, session: SessionDep):
+async def read_otp(
+    details: VerifyOTPRequest,
+    session: SessionDep,
+    _: None = Depends(rate_limit("otp_verify", max_requests=10, window_seconds=300)),
+):
     identifier = details.identifier.strip()
     if "@" in identifier:
         user = session.exec(select(User).where(User.email == identifier)).first()

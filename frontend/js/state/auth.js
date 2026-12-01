@@ -26,8 +26,35 @@ function normalizeUser(rawUser) {
   };
 }
 
+function isTokenExpired(token) {
+  if (!token || typeof token !== 'string') return true;
+  const parts = token.split('.');
+  if (parts.length !== 3) return false;
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded));
+    if (typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now()) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export function isLoggedIn() {
-  return localStorage.getItem(AUTH_KEY) !== null && localStorage.getItem(TOKEN_KEY) !== null;
+  const auth = localStorage.getItem(AUTH_KEY);
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (auth === null || token === null) {
+    return false;
+  }
+  if (isTokenExpired(token)) {
+    localStorage.removeItem(AUTH_KEY);
+    localStorage.removeItem(TOKEN_KEY);
+    return false;
+  }
+  return true;
 }
 
 export function getCurrentUser() {

@@ -61,7 +61,7 @@ def _build_product_filter_query(
 
 def _apply_product_sort(statement, sort_by: str | None):
     if not sort_by or sort_by == "relevance":
-        return statement
+        return statement.order_by(Product.id.asc())
     effective_price = case(
         ((Product.our_deal.is_not(None)) & (Product.our_deal > 0), Product.our_deal),
         else_=None,

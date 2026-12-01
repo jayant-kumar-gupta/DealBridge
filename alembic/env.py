@@ -1,5 +1,5 @@
 from logging.config import fileConfig
-from app.core.database import engine
+from app.core.database import get_engine
 from app.models.database import *
 from sqlmodel import SQLModel
 
@@ -38,7 +38,7 @@ def run_migrations_offline() -> None:
     script output.
 
     """
-    url = str(engine.url)
+    url = str(get_engine().url)
     context.configure(
         url=url,
         target_metadata=target_metadata,
@@ -54,7 +54,7 @@ def run_migrations_offline() -> None:
 def run_migrations_online() -> None:
     """Run migrations in online mode."""
 
-    with engine.connect() as connection:
+    with get_engine().connect() as connection:
         context.configure(
             connection=connection,
             target_metadata=target_metadata,

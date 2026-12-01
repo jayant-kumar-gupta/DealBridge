@@ -1,5 +1,6 @@
 import { api } from '../utils/api.js';
 import { isLoggedIn } from './auth.js';
+import { showToast } from '../components/toast.js';
 
 const USER_CART_KEY = 'dealbridge_cart';
 const GUEST_CART_KEY = 'dealbridge_guest_cart';
@@ -90,14 +91,13 @@ export async function syncGuestCart() {
     guestItems = [];
   }
 
-  // Clear guest cart immediately so items can never be re-synced
-  localStorage.removeItem(GUEST_CART_KEY);
-
   if (!guestItems || guestItems.length === 0) {
+    localStorage.removeItem(GUEST_CART_KEY);
     return await fetchCart();
   }
 
   isSyncing = true;
+  const failedItems = [];
   try {
     for (const item of guestItems) {
       try {
@@ -108,7 +108,13 @@ export async function syncGuestCart() {
         });
       } catch (postErr) {
         console.warn(`Failed to sync product ${item.productId} to cart:`, postErr);
+        failedItems.push(item);
       }
+    }
+    if (failedItems.length > 0) {
+      localStorage.setItem(GUEST_CART_KEY, JSON.stringify(failedItems));
+    } else {
+      localStorage.removeItem(GUEST_CART_KEY);
     }
   } catch (err) {
     console.error('Error during guest cart sync:', err);
@@ -127,6 +133,7 @@ export async function addToCart(productId, quantity = 1, productData = null) {
   const numId = Number(productId);
   const qty = Number(quantity) || 1;
 
+  const previousCart = getCart().map(item => ({ ...item }));
   const cart = getCart();
   const existingIndex = cart.findIndex(item => Number(item.productId) === numId);
 
@@ -163,6 +170,10 @@ export async function addToCart(productId, quantity = 1, productData = null) {
       }
     } catch (err) {
       console.error('Failed to add item to server cart:', err);
+      saveCart(previousCart);
+      if (typeof document !== 'undefined') {
+        showToast(err.message || 'Failed to add item to cart', 'error');
+      }
     }
   }
 
@@ -171,7 +182,8 @@ export async function addToCart(productId, quantity = 1, productData = null) {
 
 export async function removeFromCart(productId) {
   const numId = Number(productId);
-  const cart = getCart().filter(item => Number(item.productId) !== numId);
+  const previousCart = getCart().map(item => ({ ...item }));
+  const cart = previousCart.filter(item => Number(item.productId) !== numId);
   saveCart(cart);
 
   if (isLoggedIn()) {
@@ -179,6 +191,11 @@ export async function removeFromCart(productId) {
       await api.delete(`/carts/${numId}`);
     } catch (err) {
       console.error('Failed to remove item from server cart:', err);
+      saveCart(previousCart);
+      if (typeof document !== 'undefined') {
+        showToast(err.message || 'Failed to remove item from cart', 'error');
+      }
+      return previousCart;
     }
   }
 
@@ -192,6 +209,7 @@ export async function updateQuantity(productId, quantity) {
     return removeFromCart(numId);
   }
 
+  const previousCart = getCart().map(item => ({ ...item }));
   const cart = getCart();
   const item = cart.find(i => Number(i.productId) === numId);
   if (item) {
@@ -215,6 +233,10 @@ export async function updateQuantity(productId, quantity) {
       }
     } catch (err) {
       console.error('Failed to update cart quantity on server:', err);
+      saveCart(previousCart);
+      if (typeof document !== 'undefined') {
+        showToast(err.message || 'Failed to update cart quantity', 'error');
+      }
     }
   }
 

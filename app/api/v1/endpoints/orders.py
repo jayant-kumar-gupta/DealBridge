@@ -1,4 +1,5 @@
 import secrets
+from decimal import Decimal, ROUND_HALF_UP
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlmodel import select
 from app.core.database import SessionDep
@@ -42,9 +43,10 @@ def create_order(
     if not cart_items:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No items in cart")
 
-    # 1. Compute exact required amount using each item's selected partner price
-    required_amount = 0.0
-    resolved_items: list[tuple[Cart, Product, float]] = []
+    # 1. Compute exact required amount using each item's selected partner price (Decimal precision)
+    # Note: DealBridge uses simulated server-side total checking for demo checkout.
+    required_amount = Decimal("0.00")
+    resolved_items: list[tuple[Cart, Product, Decimal]] = []
     products_by_id: dict[int, Product] = {}
 
     for item in cart_items:
@@ -58,27 +60,32 @@ def create_order(
 
         partner_offer = session.get(PartnerPrice, (item.product_id, item.partner_id))
         if partner_offer is not None:
-            unit_price = float(partner_offer.partner_price)
-        elif p.our_deal is not None:
-            unit_price = float(p.our_deal)
+            if partner_offer.partner_price is None or partner_offer.partner_price <= 0:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Product '{p.name}' does not have an active partner price.",
+                )
+            unit_price = Decimal(str(partner_offer.partner_price))
+        elif p.our_deal is not None and p.our_deal > 0:
+            unit_price = Decimal(str(p.our_deal))
         else:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Product '{p.name}' does not have an active partner price.",
             )
 
-        required_amount += item.quantity * unit_price
+        required_amount += Decimal(item.quantity) * unit_price
         resolved_items.append((item, p, unit_price))
 
-    required_amount = round(required_amount, 2)
+    required_amount = required_amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     amount_paid = (
-        round(float(order_detail.amount_paid), 2)
+        Decimal(str(order_detail.amount_paid)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         if order_detail.amount_paid is not None
         else required_amount
     )
 
-    # Validate payment with a 0.05 float tolerance to account for floating-point rounding
-    if abs(required_amount - amount_paid) > 0.05:
+    # Validate payment with a 0.05 tolerance to account for UI display rounding
+    if abs(required_amount - amount_paid) > Decimal("0.05"):
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
             detail=f"Payment Not Validated! Required: ₹{required_amount:.2f}, Received: ₹{amount_paid:.2f}",
@@ -88,7 +95,7 @@ def create_order(
     order = Order(
         user_id=current_user.id,
         address_id=address.id,
-        amount_paid=required_amount,
+        amount_paid=float(required_amount),
         promocode=secret_token(),
         status="Active",
     )
@@ -105,7 +112,7 @@ def create_order(
             product_id=item.product_id,
             partner_id=item.partner_id,
             quantity=item.quantity,
-            price=unit_price,
+            price=float(unit_price),
         )
         session.add(order_item)
         session.delete(item)

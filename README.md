@@ -53,12 +53,12 @@
 - **Persistent Shopping Cart** — Add/remove items with quantity adjustments
 - **Address Management** — Save multiple shipping addresses with default selection
 - **Order Snapshots** — Checkout captures exact item prices at the time of purchase
-- **Payment Validation** — Server-side total verification with floating-point tolerance
+- **Demo Checkout Verification** — Server-side `Decimal` total verification and atomic stock validation (`with_for_update()`), using simulated payment confirmation for demo purposes
 
 ### ⭐ Ratings & Community
 - **Product Ratings** — Submit ratings that update a rolling average
 - **Reviews & Comments** — Community discussion with authentication-protected posting
-- **Wishlist** — Save favorite products with real-time state sync across pages
+- **Wishlist** — Save favorite products in browser `localStorage` with instant state sync across pages
 
 ### 🔧 Admin Dashboard
 - Manage categories, products, partners, prices, users, orders, and reviews from a dedicated admin panel
@@ -195,13 +195,23 @@ ADMIN_PASSWORD="YourAdminPassword123!"
 
 ---
 
-### Step 7 — Start the Server
+### Step 7 — Run Migrations & Start the Server
 
 ```bash
+alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
-On startup, the **lifespan handler** automatically creates all required database tables.
+> **💡 Tip:** Use `alembic upgrade head` to manage schema changes cleanly. You can also set `AUTO_CREATE_TABLES="true"` in `.env` for local-only auto-creation.
+
+---
+
+### Running Automated Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest -v
+```
 
 ---
 

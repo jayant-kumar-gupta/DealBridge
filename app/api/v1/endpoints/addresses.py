@@ -2,7 +2,7 @@ from fastapi import APIRouter, status, HTTPException, Response, Depends
 from typing import List
 from app.core.database import SessionDep
 from sqlmodel import select
-from app.models.database import User, Address
+from app.models.database import User, Address, Order
 from app.schemas.addresses import AddressCreate, AddressRead
 from app.core.utils import get_current_user
 
@@ -110,6 +110,13 @@ def delete_address(
 
     if not address:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="address not found!")
+
+    linked_order = session.exec(select(Order.id).where(Order.address_id == id)).first()
+    if linked_order is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot delete an address associated with existing orders.",
+        )
 
     session.delete(address)
     session.commit()

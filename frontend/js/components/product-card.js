@@ -79,7 +79,7 @@ export function renderProductCard(product) {
 
   const addCartBtn = card.querySelector('.add-to-cart-btn');
   if (addCartBtn) {
-    addCartBtn.addEventListener('click', (e) => {
+    addCartBtn.addEventListener('click', async (e) => {
       e.preventDefault();
       if (!isInCart(product.id)) {
         if (!hasPrice) {
@@ -89,7 +89,7 @@ export function renderProductCard(product) {
         const unitPrice = ourDeal;
         const origPrice = markedPrice != null && markedPrice > unitPrice ? markedPrice : unitPrice;
         const actualSavings = Math.max(0, origPrice - unitPrice);
-        addToCart(product.id, 1, {
+        await addToCart(product.id, 1, {
           name: product.name,
           brand: product.brand,
           price: unitPrice,
@@ -101,8 +101,10 @@ export function renderProductCard(product) {
           image: product.image_path,
           image_path: product.image_path,
         });
-        addCartBtn.innerHTML = '&#10003; In Cart';
-        showToast(`${product.name} added to cart`, 'success');
+        if (isInCart(product.id)) {
+          addCartBtn.innerHTML = '&#10003; In Cart';
+          showToast(`${product.name} added to cart`, 'success');
+        }
       } else {
         window.location.href = '/cart.html';
       }
