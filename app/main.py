@@ -101,7 +101,7 @@ app.include_router(seed_database.router, prefix=api_prefix)
 @app.get("/health", tags=["Health"])
 def health_check():
     """Health check endpoint to verify backend status."""
-    return {"status": "healthy", "service": settings.PROJECT_NAME, "version": settings.VERSION}
+    return {"status": "healthy"}
 
 
 app.mount(
