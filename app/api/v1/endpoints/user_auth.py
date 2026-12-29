@@ -383,7 +383,7 @@ async def reset_password(
 # OTP verification
 
 # Generating and Sending OTP
-@router.post("/forgot-password/otp")
+@router.post("/forgot-password/otp", status_code = status.HTTP_200_OK)
 async def request_otp(
     details: ForgotPasswordRequest,
     background_task: BackgroundTasks,
